@@ -5,9 +5,11 @@
     groups: [],
     currentGroupId: null,
     members: [],
+    tab: 'expenses',
   };
 
   const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => [...document.querySelectorAll(sel)];
   const els = {
     authView: $('#authView'),
     appView: $('#appView'),
@@ -16,21 +18,52 @@
     logoutBtn: $('#logoutBtn'),
     syncBtn: $('#syncBtn'),
     syncStatus: $('#syncStatus'),
-    netStatus: $('#netStatus'),
+    netDot: $('#netDot'),
     groupList: $('#groupList'),
+    groupsEmpty: $('#groupsEmpty'),
+    groupCount: $('#groupCount'),
     createGroupForm: $('#createGroupForm'),
     joinGroupForm: $('#joinGroupForm'),
+    noGroupHint: $('#noGroupHint'),
     groupHeader: $('#groupHeader'),
     groupName: $('#groupName'),
     groupCode: $('#groupCode'),
-    addExpenseCard: $('#addExpenseCard'),
+    copyCodeBtn: $('#copyCodeBtn'),
+    memberChips: $('#memberChips'),
+    tabs: $('#tabs'),
+    tabExpenses: $('#tab-expenses'),
+    tabBalances: $('#tab-balances'),
+    tabSettle: $('#tab-settle'),
     expenseForm: $('#expenseForm'),
     splitRows: $('#splitRows'),
-    balancesCard: $('#balancesCard'),
-    balancesList: $('#balancesList'),
-    expensesCard: $('#expensesCard'),
+    splitSum: $('#splitSum'),
+    splitTarget: $('#splitTarget'),
     expensesList: $('#expensesList'),
+    expensesEmpty: $('#expensesEmpty'),
+    balancesList: $('#balancesList'),
+    balancesEmpty: $('#balancesEmpty'),
+    settleForm: $('#settleForm'),
+    settlePayee: $('#settlePayee'),
+    toasts: $('#toasts'),
   };
+
+  function toast(message, kind = 'info', ms = 3000) {
+    const el = document.createElement('div');
+    el.className = `toast ${kind}`;
+    el.textContent = message;
+    els.toasts.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transform = 'translateY(8px)'; }, ms - 200);
+    setTimeout(() => el.remove(), ms);
+  }
+
+  function toCents(n) { return Math.round(Number(n) * 100); }
+  function fromCents(c) { return Math.round(c) / 100; }
+  function fmt(n) { return Number(n).toFixed(2); }
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
 
   async function api(path, opts = {}) {
     const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
@@ -58,9 +91,9 @@
 
   function setSyncStatus(text) { els.syncStatus.textContent = text; }
   function setOnline(online) {
-    els.netStatus.classList.toggle('online', online);
-    els.netStatus.classList.toggle('offline', !online);
-    els.netStatus.title = online ? 'online' : 'offline';
+    els.netDot.classList.toggle('online', online);
+    els.netDot.classList.toggle('offline', !online);
+    els.netDot.title = online ? 'online' : 'offline';
   }
 
   function showApp() {
@@ -74,6 +107,15 @@
     els.logoutBtn.hidden = true;
   }
 
+  // ---------- Auth tab switching ----------
+  $$('#authView .tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      $$('#authView .tab').forEach(t => t.classList.toggle('active', t === btn));
+      $$('#authView .tab-panel').forEach(p => p.hidden = p.dataset.panel !== target);
+    });
+  });
+
   async function handleLogin(e) {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -83,7 +125,7 @@
         body: JSON.stringify({ email: fd.get('email'), password: fd.get('password') }),
       });
       await onAuth(body);
-    } catch (err) { alert(err.message); }
+    } catch (err) { toast(err.message, 'error'); }
   }
 
   async function handleRegister(e) {
@@ -100,7 +142,7 @@
         }),
       });
       await onAuth(body);
-    } catch (err) { alert(err.message); }
+    } catch (err) { toast(err.message, 'error'); }
   }
 
   async function onAuth({ accessToken, user }) {
@@ -109,6 +151,7 @@
     await metaSet('accessToken', accessToken);
     await metaSet('user', user);
     showApp();
+    toast(`Welcome, ${user.name}`, 'success');
     await loadGroups();
     await sync();
   }
@@ -118,30 +161,36 @@
     state.accessToken = null;
     state.user = null;
     state.currentGroupId = null;
+    state.groups = [];
     await metaSet('accessToken', null);
     await metaSet('user', null);
     showAuth();
   }
 
+  // ---------- Groups ----------
   async function loadGroups() {
     try {
       const { groups } = await api('/api/sync/groups');
       state.groups = groups;
       await db.groups.clear();
-      await db.groups.bulkPut(groups);
-      renderGroups();
+      if (groups.length) await db.groups.bulkPut(groups);
     } catch {
       state.groups = await db.groups.toArray();
-      renderGroups();
     }
+    renderGroups();
   }
 
   function renderGroups() {
     els.groupList.innerHTML = '';
+    els.groupCount.textContent = state.groups.length || '';
+    els.groupsEmpty.hidden = state.groups.length > 0;
     for (const g of state.groups) {
       const li = document.createElement('li');
       li.className = g.id === state.currentGroupId ? 'active' : '';
-      li.innerHTML = `<span>${escapeHtml(g.name)}</span><small>${g.role || ''}</small>`;
+      li.innerHTML = `
+        <span class="name">${esc(g.name)}</span>
+        <small>${esc(g.role || '')}</small>
+      `;
       li.addEventListener('click', () => selectGroup(g.id));
       els.groupList.appendChild(li);
     }
@@ -151,39 +200,45 @@
     e.preventDefault();
     const fd = new FormData(e.target);
     try {
-      await api('/api/sync/groups', {
+      const { group } = await api('/api/sync/groups', {
         method: 'POST',
         body: JSON.stringify({ action: 'create', name: fd.get('name') }),
       });
       e.target.reset();
       await loadGroups();
-    } catch (err) { alert(err.message); }
+      selectGroup(group.id);
+      toast(`Group "${group.name}" created`, 'success');
+    } catch (err) { toast(err.message, 'error'); }
   }
 
   async function handleJoinGroup(e) {
     e.preventDefault();
     const fd = new FormData(e.target);
     try {
-      await api('/api/sync/groups', {
+      const { group } = await api('/api/sync/groups', {
         method: 'POST',
         body: JSON.stringify({ action: 'join', inviteCode: fd.get('inviteCode') }),
       });
       e.target.reset();
       await loadGroups();
-    } catch (err) { alert(err.message); }
+      selectGroup(group.id);
+      toast(`Joined "${group.name}"`, 'success');
+    } catch (err) { toast(err.message, 'error'); }
   }
 
   async function selectGroup(groupId) {
     state.currentGroupId = groupId;
     const group = state.groups.find(g => g.id === groupId);
     if (!group) return;
+
+    els.noGroupHint.hidden = true;
     els.groupHeader.hidden = false;
-    els.addExpenseCard.hidden = false;
-    els.balancesCard.hidden = false;
-    els.expensesCard.hidden = false;
+    els.tabs.hidden = false;
     els.groupName.textContent = group.name;
     els.groupCode.textContent = group.inviteCode;
     renderGroups();
+    activateTab(state.tab);
+
     await loadGroupDetail(groupId);
     await loadExpenses(groupId);
     await loadBalances(groupId);
@@ -192,24 +247,105 @@
   async function loadGroupDetail(groupId) {
     try {
       const { group } = await api(`/api/groups/${groupId}`);
-      state.members = (group.GroupMembers || []).map(m => ({ id: m.userId, name: m.User?.name }));
+      const mems = (group.GroupMembers || []).map(m => ({
+        id: m.userId,
+        name: m.User?.name || m.userId.slice(0, 6),
+      }));
+      state.members = mems;
+      renderMemberChips();
       renderSplitRows();
-    } catch {}
+      renderSettlePayees();
+      updateSplitTotal();
+    } catch (err) {
+      state.members = state.user ? [{ id: state.user.id, name: state.user.name }] : [];
+      renderMemberChips();
+      renderSplitRows();
+      renderSettlePayees();
+      updateSplitTotal();
+    }
+  }
+
+  function renderMemberChips() {
+    els.memberChips.innerHTML = '';
+    for (const m of state.members) {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.textContent = m.name;
+      els.memberChips.appendChild(chip);
+    }
   }
 
   function renderSplitRows() {
     els.splitRows.innerHTML = '';
+    const mode = els.expenseForm.elements.splitMode.value;
     for (const m of state.members) {
       const row = document.createElement('label');
-      row.innerHTML = `${escapeHtml(m.name || m.id)}
-        <input data-user="${m.id}" type="number" step="0.01" min="0" value="0" />`;
+      const suffix = mode === 'percentage' ? '%' : '';
+      row.innerHTML = `
+        <span>${esc(m.name)} ${suffix ? `<small class="muted">${suffix}</small>` : ''}</span>
+        <input data-user="${esc(m.id)}" type="number" step="0.01" min="0" value="0" />
+      `;
       els.splitRows.appendChild(row);
+    }
+    els.splitRows.querySelectorAll('input').forEach(i => i.addEventListener('input', updateSplitTotal));
+  }
+
+  function renderSettlePayees() {
+    els.settlePayee.innerHTML = '';
+    for (const m of state.members) {
+      if (state.user && m.id === state.user.id) continue;
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = m.name;
+      els.settlePayee.appendChild(opt);
     }
   }
 
+  function updateSplitTotal() {
+    const amount = Number(els.expenseForm.elements.amount.value || 0);
+    const mode = els.expenseForm.elements.splitMode.value;
+    const rows = [...els.splitRows.querySelectorAll('input[data-user]')];
+
+    let sumDisplay;
+    let targetDisplay;
+    let ok;
+
+    if (mode === 'equal') {
+      sumDisplay = fmt(amount);
+      targetDisplay = fmt(amount);
+      ok = amount > 0;
+    } else if (mode === 'percentage') {
+      const sum = rows.reduce((a, r) => a + Number(r.value || 0), 0);
+      sumDisplay = fmt(sum) + '%';
+      targetDisplay = '100%';
+      ok = Math.abs(sum - 100) < 0.01;
+    } else {
+      const sum = rows.reduce((a, r) => a + Number(r.value || 0), 0);
+      sumDisplay = fmt(sum);
+      targetDisplay = fmt(amount);
+      ok = Math.abs(toCents(sum) - toCents(amount)) <= rows.length;
+    }
+    els.splitSum.textContent = sumDisplay;
+    els.splitTarget.textContent = targetDisplay;
+    const box = els.splitSum.closest('.split-total');
+    box.classList.toggle('ok', ok);
+    box.classList.toggle('bad', !ok && amount > 0);
+  }
+
+  // ---------- Tabs ----------
+  function activateTab(name) {
+    state.tab = name;
+    $$('.main-tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    els.tabExpenses.hidden = name !== 'expenses';
+    els.tabBalances.hidden = name !== 'balances';
+    els.tabSettle.hidden = name !== 'settle';
+  }
+  $$('.main-tabs .tab').forEach(b => b.addEventListener('click', () => activateTab(b.dataset.tab)));
+
+  // ---------- Expenses ----------
   async function loadExpenses(groupId) {
     try {
-      const { expenses } = await api(`/api/expenses/${groupId}?limit=20`);
+      const { expenses } = await api(`/api/expenses/${groupId}?limit=50`);
       renderExpenses(expenses);
     } catch {
       const local = await db.transactions.where({ groupId }).toArray();
@@ -219,25 +355,54 @@
 
   function renderExpenses(list) {
     els.expensesList.innerHTML = '';
+    els.expensesEmpty.hidden = list.length > 0;
     for (const e of list) {
       const li = document.createElement('li');
-      const who = e.payer?.name || e.payerId || 'you';
-      const desc = escapeHtml(e.description || '(no description)');
-      const amount = Number(e.amount).toFixed(2);
+      li.className = `tx-${e.type || 'expense'}` + (e.type === 'payment' ? ' tx-type-payment' : '');
+      const who = e.payer?.name || 'you';
+      const desc = e.description || (e.type === 'payment' ? 'Payment' : '(no description)');
+      const amount = fmt(e.amount);
       const pending = e.syncStatus === 'pending' ? ' <span class="pill">pending</span>' : '';
-      li.innerHTML = `<span>${desc} <small>— ${escapeHtml(who)}</small>${pending}</span><strong>${amount}</strong>`;
+      const canDelete = state.user && (e.payerId === state.user.id);
+      li.innerHTML = `
+        <div>
+          <div class="tx-desc">${esc(desc)}${pending}</div>
+          <div class="tx-meta">${esc(who)}</div>
+        </div>
+        <div class="tx-amount">${amount}</div>
+        <div>${canDelete && e.id ? `<button class="btn ghost sm danger" data-delete="${esc(e.id)}">Delete</button>` : ''}</div>
+      `;
       els.expensesList.appendChild(li);
     }
+    els.expensesList.querySelectorAll('[data-delete]').forEach(b => {
+      b.addEventListener('click', () => handleDeleteExpense(b.dataset.delete));
+    });
+  }
+
+  async function handleDeleteExpense(id) {
+    if (!confirm('Delete this expense?')) return;
+    try {
+      await api(`/api/expenses/${id}`, { method: 'DELETE' });
+      toast('Expense deleted', 'success');
+      if (state.currentGroupId) {
+        await loadExpenses(state.currentGroupId);
+        await loadBalances(state.currentGroupId);
+      }
+    } catch (err) { toast(err.message, 'error'); }
   }
 
   async function loadBalances(groupId) {
     try {
       const { balances } = await api(`/api/expenses/${groupId}/balances`);
       els.balancesList.innerHTML = '';
+      const nonZero = balances.filter(b => Math.abs(b.balance) > 0.009);
+      els.balancesEmpty.hidden = nonZero.length > 0;
       for (const b of balances) {
         const li = document.createElement('li');
         const cls = b.balance > 0 ? 'pos' : b.balance < 0 ? 'neg' : '';
-        li.innerHTML = `<span>${escapeHtml(b.name || b.userId)}</span><strong class="${cls}">${b.balance.toFixed(2)}</strong>`;
+        const sign = b.balance > 0 ? 'is owed' : b.balance < 0 ? 'owes' : 'settled';
+        li.innerHTML = `<span>${esc(b.name || b.userId)} <small class="muted">${sign}</small></span>
+          <strong class="${cls}">${fmt(Math.abs(b.balance))}</strong>`;
         els.balancesList.appendChild(li);
       }
     } catch {}
@@ -245,17 +410,37 @@
 
   function computeSplits(amount, mode) {
     const rows = [...els.splitRows.querySelectorAll('input[data-user]')];
+    if (rows.length === 0) return [];
+    const totalCents = toCents(amount);
+
     if (mode === 'equal') {
-      const share = Math.round((amount / rows.length) * 100) / 100;
-      return rows.map(r => ({ userId: r.dataset.user, amount: share }));
+      const n = rows.length;
+      const base = Math.floor(totalCents / n);
+      const remainder = totalCents - base * n;
+      return rows.map((r, i) => ({
+        userId: r.dataset.user,
+        amount: fromCents(base + (i < remainder ? 1 : 0)),
+      }));
     }
+
     if (mode === 'percentage') {
-      return rows.map(r => {
-        const pct = Number(r.value || 0);
-        return { userId: r.dataset.user, amount: Math.round((amount * pct) / 100 * 100) / 100 };
-      });
+      const pcts = rows.map(r => Number(r.value || 0));
+      const sum = pcts.reduce((a, p) => a + p, 0);
+      if (Math.abs(sum - 100) > 0.01) {
+        throw new Error(`Percentages must sum to 100 (got ${sum})`);
+      }
+      const cents = pcts.map(p => Math.round((totalCents * p) / 100));
+      const drift = totalCents - cents.reduce((a, c) => a + c, 0);
+      cents[0] += drift;
+      return rows.map((r, i) => ({ userId: r.dataset.user, amount: fromCents(cents[i]) }));
     }
-    return rows.map(r => ({ userId: r.dataset.user, amount: Number(r.value || 0) }));
+
+    const splits = rows.map(r => ({ userId: r.dataset.user, amount: Number(r.value || 0) }));
+    const actual = splits.reduce((a, s) => a + toCents(s.amount), 0);
+    if (Math.abs(actual - totalCents) > rows.length) {
+      throw new Error(`Custom splits sum to ${fromCents(actual)}, expected ${fromCents(totalCents)}`);
+    }
+    return splits;
   }
 
   async function handleAddExpense(e) {
@@ -264,7 +449,9 @@
     const fd = new FormData(e.target);
     const amount = Number(fd.get('amount'));
     const mode = fd.get('splitMode');
-    const splits = computeSplits(amount, mode);
+    let splits;
+    try { splits = computeSplits(amount, mode); }
+    catch (err) { return toast(err.message, 'error'); }
 
     const op = {
       clientId: crypto.randomUUID(),
@@ -283,10 +470,54 @@
     await db.queue.add({ clientId: op.clientId, op, createdAt: Date.now() });
     e.target.reset();
     renderSplitRows();
+    updateSplitTotal();
+    toast('Expense added', 'success');
     await loadExpenses(state.currentGroupId);
     sync();
   }
 
+  async function handleSettle(e) {
+    e.preventDefault();
+    if (!state.currentGroupId) return;
+    const fd = new FormData(e.target);
+    const payeeId = fd.get('payeeId');
+    const amount = Number(fd.get('amount'));
+    if (!payeeId || !(amount > 0)) return;
+
+    const op = {
+      clientId: crypto.randomUUID(),
+      groupId: state.currentGroupId,
+      type: 'payment',
+      payerId: state.user.id,
+      payeeId,
+      amount,
+      description: fd.get('description') || 'Payment',
+      splitMode: 'custom',
+      splits: [{ userId: payeeId, amount }],
+      occurredAt: new Date().toISOString(),
+      syncStatus: 'pending',
+    };
+
+    await db.transactions.put({ id: op.clientId, ...op, updatedAt: new Date().toISOString() });
+    await db.queue.add({ clientId: op.clientId, op, createdAt: Date.now() });
+    e.target.reset();
+    toast('Payment recorded', 'success');
+    await loadExpenses(state.currentGroupId);
+    sync();
+  }
+
+  async function handleCopyCode() {
+    const code = els.groupCode.textContent;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      toast('Invite code copied', 'success', 1500);
+    } catch {
+      toast(`Code: ${code}`, 'info', 4000);
+    }
+  }
+
+  // ---------- Sync loop ----------
   let syncing = false;
   async function sync() {
     if (syncing || !state.accessToken || !navigator.onLine) return;
@@ -301,8 +532,12 @@
         body: JSON.stringify({ push, cursor, limit: 200 }),
       });
 
-      for (const { clientId, serverId } of body.accepted || []) {
+      for (const { clientId, serverId, error } of body.accepted || []) {
         await db.queue.where({ clientId }).delete();
+        if (error) {
+          toast(`Sync rejected: ${error}`, 'error', 5000);
+          continue;
+        }
         const local = await db.transactions.get(clientId);
         if (local) {
           await db.transactions.delete(clientId);
@@ -328,12 +563,7 @@
     }
   }
 
-  function escapeHtml(s) {
-    return String(s ?? '').replace(/[&<>"']/g, c => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-    }[c]));
-  }
-
+  // ---------- Boot ----------
   async function boot() {
     const token = await metaGet('accessToken');
     const user = await metaGet('user');
@@ -369,6 +599,7 @@
     }
   }
 
+  // ---------- Listeners ----------
   els.loginForm.addEventListener('submit', handleLogin);
   els.registerForm.addEventListener('submit', handleRegister);
   els.logoutBtn.addEventListener('click', handleLogout);
@@ -376,6 +607,13 @@
   els.createGroupForm.addEventListener('submit', handleCreateGroup);
   els.joinGroupForm.addEventListener('submit', handleJoinGroup);
   els.expenseForm.addEventListener('submit', handleAddExpense);
+  els.expenseForm.elements.amount.addEventListener('input', updateSplitTotal);
+  els.expenseForm.elements.splitMode.addEventListener('change', () => {
+    renderSplitRows();
+    updateSplitTotal();
+  });
+  els.settleForm.addEventListener('submit', handleSettle);
+  els.copyCodeBtn.addEventListener('click', handleCopyCode);
 
   boot();
 })();

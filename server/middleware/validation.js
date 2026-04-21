@@ -34,9 +34,11 @@ function validateExpense(req, res, next) {
   if (!isNonEmptyString(groupId)) return badRequest(res, 'groupId required');
   if (!isPositiveNumber(amount)) return badRequest(res, 'amount must be > 0');
   if (!isNonEmptyString(description, 500)) return badRequest(res, 'description required');
-  if (!Array.isArray(splits) || splits.length === 0) return badRequest(res, 'splits required');
   if (splitMode && !['equal', 'custom', 'percentage'].includes(splitMode))
     return badRequest(res, 'invalid splitMode');
+  const { validateSplits } = require('../lib/splits');
+  const err = validateSplits(splits, amount);
+  if (err) return badRequest(res, err);
   next();
 }
 

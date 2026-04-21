@@ -5,94 +5,170 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="theme-color" content="#1f6feb" />
   <title>Esplitter</title>
+  <link rel="icon" href="data:," />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <h1>Esplitter</h1>
+    <div class="brand">
+      <span class="logo">₹</span>
+      <strong>Esplitter</strong>
+    </div>
     <div class="status">
-      <span id="netStatus" class="dot offline" title="offline"></span>
-      <span id="syncStatus">idle</span>
-      <button id="syncBtn" type="button">Sync now</button>
-      <button id="logoutBtn" type="button" hidden>Logout</button>
+      <span id="netDot" class="dot offline" title="offline"></span>
+      <span id="syncStatus" class="muted">idle</span>
+      <button id="syncBtn" type="button" class="btn ghost sm">Sync</button>
+      <button id="logoutBtn" type="button" class="btn ghost sm" hidden>Logout</button>
     </div>
   </header>
 
   <main>
-    <section id="authView">
-      <div class="card">
-        <h2>Sign in</h2>
-        <form id="loginForm">
+    <!-- AUTH -->
+    <section id="authView" class="auth-wrap">
+      <div class="auth-card">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="login" role="tab">Sign in</button>
+          <button class="tab" data-tab="register" role="tab">Create account</button>
+        </div>
+
+        <form id="loginForm" class="tab-panel" data-panel="login">
           <label>Email<input name="email" type="email" required autocomplete="email" /></label>
           <label>Password<input name="password" type="password" required autocomplete="current-password" /></label>
-          <button type="submit">Login</button>
+          <button type="submit" class="btn primary">Sign in</button>
         </form>
-      </div>
-      <div class="card">
-        <h2>Create account</h2>
-        <form id="registerForm">
+
+        <form id="registerForm" class="tab-panel" data-panel="register" hidden>
           <label>Name<input name="name" required autocomplete="name" /></label>
           <label>Email<input name="email" type="email" required autocomplete="email" /></label>
-          <label>Password (8+ chars)<input name="password" type="password" minlength="8" required autocomplete="new-password" /></label>
-          <label>UPI ID (optional)<input name="upiId" placeholder="you@upi" /></label>
-          <button type="submit">Register</button>
+          <label>Password <small class="muted">(8+ chars)</small>
+            <input name="password" type="password" minlength="8" required autocomplete="new-password" />
+          </label>
+          <label>UPI ID <small class="muted">(optional)</small>
+            <input name="upiId" placeholder="you@upi" />
+          </label>
+          <button type="submit" class="btn primary">Create account</button>
         </form>
       </div>
     </section>
 
-    <section id="appView" hidden>
+    <!-- APP -->
+    <section id="appView" class="app-grid" hidden>
       <aside class="sidebar">
         <div class="card">
-          <h3>Your groups</h3>
-          <ul id="groupList"></ul>
-          <form id="createGroupForm">
-            <input name="name" placeholder="New group name" required />
-            <button type="submit">Create</button>
+          <div class="row-between">
+            <h3>Groups</h3>
+            <span id="groupCount" class="pill"></span>
+          </div>
+          <ul id="groupList" class="group-list"></ul>
+          <div id="groupsEmpty" class="empty" hidden>
+            No groups yet. Create one or join with an invite code.
+          </div>
+        </div>
+
+        <div class="card">
+          <h4>New group</h4>
+          <form id="createGroupForm" class="inline">
+            <input name="name" placeholder="Trip to Goa" required />
+            <button type="submit" class="btn">Create</button>
           </form>
-          <form id="joinGroupForm">
-            <input name="inviteCode" placeholder="Invite code" required />
-            <button type="submit">Join</button>
+        </div>
+
+        <div class="card">
+          <h4>Join by code</h4>
+          <form id="joinGroupForm" class="inline">
+            <input name="inviteCode" placeholder="INVITE-CODE" required />
+            <button type="submit" class="btn">Join</button>
           </form>
         </div>
       </aside>
 
-      <section class="main">
-        <div id="groupHeader" class="card" hidden>
-          <h2 id="groupName"></h2>
-          <p>Invite code: <code id="groupCode"></code></p>
+      <section class="main-col">
+        <div id="noGroupHint" class="card empty-card">
+          <h2>Welcome</h2>
+          <p class="muted">Pick a group on the left, create a new one, or join with an invite code.</p>
         </div>
 
-        <div id="addExpenseCard" class="card" hidden>
-          <h3>Add expense</h3>
-          <form id="expenseForm">
-            <label>Description<input name="description" required /></label>
-            <label>Amount<input name="amount" type="number" step="0.01" min="0.01" required /></label>
-            <label>Split mode
-              <select name="splitMode">
-                <option value="equal">Equal</option>
-                <option value="custom">Custom</option>
-                <option value="percentage">Percentage</option>
-              </select>
-            </label>
-            <div id="splitRows"></div>
-            <button type="submit">Add</button>
-          </form>
+        <div id="groupHeader" class="card group-header" hidden>
+          <div class="row-between">
+            <div>
+              <h2 id="groupName"></h2>
+              <div class="invite">
+                <span class="muted">Invite code:</span>
+                <code id="groupCode"></code>
+                <button type="button" id="copyCodeBtn" class="btn ghost sm">Copy</button>
+              </div>
+            </div>
+            <div id="memberChips" class="chips"></div>
+          </div>
         </div>
 
-        <div id="balancesCard" class="card" hidden>
-          <h3>Balances</h3>
-          <ul id="balancesList"></ul>
+        <div id="tabs" class="tabs main-tabs" hidden>
+          <button class="tab active" data-tab="expenses">Expenses</button>
+          <button class="tab" data-tab="balances">Balances</button>
+          <button class="tab" data-tab="settle">Settle up</button>
         </div>
 
-        <div id="expensesCard" class="card" hidden>
-          <h3>Recent expenses</h3>
-          <ul id="expensesList"></ul>
+        <div id="tab-expenses" class="tab-panel" hidden>
+          <div class="card">
+            <h3>Add expense</h3>
+            <form id="expenseForm">
+              <div class="grid-2">
+                <label>Description<input name="description" placeholder="Dinner at Leopold" required /></label>
+                <label>Amount<input name="amount" type="number" step="0.01" min="0.01" required /></label>
+              </div>
+              <label>Split mode
+                <select name="splitMode">
+                  <option value="equal">Equal</option>
+                  <option value="custom">Custom amount</option>
+                  <option value="percentage">Percentage</option>
+                </select>
+              </label>
+              <div id="splitRows" class="split-rows"></div>
+              <div class="row-between split-total">
+                <span class="muted">Target</span>
+                <span><span id="splitSum">0.00</span> / <span id="splitTarget">0.00</span></span>
+              </div>
+              <button type="submit" class="btn primary">Add expense</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>Recent expenses</h3>
+            <ul id="expensesList" class="tx-list"></ul>
+            <div id="expensesEmpty" class="empty" hidden>No expenses yet.</div>
+          </div>
+        </div>
+
+        <div id="tab-balances" class="tab-panel" hidden>
+          <div class="card">
+            <h3>Who owes whom</h3>
+            <ul id="balancesList" class="balances-list"></ul>
+            <div id="balancesEmpty" class="empty" hidden>All settled up ✓</div>
+          </div>
+        </div>
+
+        <div id="tab-settle" class="tab-panel" hidden>
+          <div class="card">
+            <h3>Record a payment</h3>
+            <form id="settleForm">
+              <label>Pay to
+                <select name="payeeId" id="settlePayee" required></select>
+              </label>
+              <label>Amount<input name="amount" type="number" step="0.01" min="0.01" required /></label>
+              <label>Note <small class="muted">(optional)</small>
+                <input name="description" placeholder="Cash / UPI / Venmo" />
+              </label>
+              <button type="submit" class="btn primary">Record payment</button>
+            </form>
+          </div>
         </div>
       </section>
     </section>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js"></script>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script src="/vendor/dexie.min.js"></script>
   <script src="/db.js"></script>
   <script src="/app.js"></script>
 </body>

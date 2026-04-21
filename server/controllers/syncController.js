@@ -3,6 +3,7 @@ const { Group, GroupMember, Transaction } = require('../models');
 const { runAtomic } = require('../lib/runAtomic');
 const { generateInviteCode, requireMember } = require('../lib/groupHelpers');
 const idem = require('../lib/idempotencyCache');
+const { validateSplits } = require('../lib/splits');
 const { SYNC_LIMIT_DEFAULT, SYNC_LIMIT_MAX, ROLES } = require('../lib/constants');
 
 async function upsertTransaction(userId, op, t) {
@@ -56,6 +57,24 @@ async function sync(req, res) {
           where: { groupId: op.groupId, userId }, transaction: t,
         });
         if (!membership) continue;
+
+        if ((op.type || 'expense') === 'expense') {
+          const splitErr = validateSplits(op.splits, op.amount);
+          if (splitErr) {
+            accepted.push({ clientId: op.clientId, error: splitErr });
+            continue;
+          }
+          const splitUserIds = [...new Set(op.splits.map(s => s.userId))];
+          const members = await GroupMember.findAll({
+            where: { groupId: op.groupId, userId: { [Op.in]: splitUserIds } },
+            transaction: t,
+          });
+          if (members.length !== splitUserIds.length) {
+            accepted.push({ clientId: op.clientId, error: 'split user is not a group member' });
+            continue;
+          }
+        }
+
         const id = await upsertTransaction(userId, op, t);
         accepted.push({ clientId: op.clientId, serverId: id });
       }

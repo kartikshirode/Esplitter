@@ -100,8 +100,6 @@ Split bills, track who owes whom, and settle up — even with no signal.
 
 ```bash
 # 1. Clone & install
-git clone <repo-url> esplitter
-cd esplitter
 npm install
 
 # 2. Configure

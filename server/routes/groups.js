@@ -1,6 +1,9 @@
 const router = require('express').Router();
 const { authRequired } = require('../middleware/auth');
-const c = require('../controllers/groupController');
+const raw = require('../controllers/groupController');
+const { wrapAll } = require('../lib/asyncHandler');
+
+const c = wrapAll(raw);
 
 router.use(authRequired);
 router.get('/:id', c.detail);

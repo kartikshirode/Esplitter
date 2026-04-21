@@ -1,27 +1,22 @@
 const { Transaction, GroupMember, User } = require('../models');
-
-function toNumber(v) {
-  return typeof v === 'number' ? v : Number(v);
-}
+const { toCents, fromCents } = require('../lib/splits');
 
 function applyExpense(balances, tx) {
-  const payerId = tx.payerId;
-  const amount = toNumber(tx.amount);
+  const amountCents = toCents(tx.amount);
   const splits = Array.isArray(tx.splits) ? tx.splits : [];
   if (splits.length === 0) return;
 
-  balances[payerId] = (balances[payerId] || 0) + amount;
+  balances[tx.payerId] = (balances[tx.payerId] || 0) + amountCents;
   for (const s of splits) {
-    const share = toNumber(s.amount);
-    balances[s.userId] = (balances[s.userId] || 0) - share;
+    balances[s.userId] = (balances[s.userId] || 0) - toCents(s.amount);
   }
 }
 
 function applyPayment(balances, tx) {
   if (!tx.payeeId) return;
-  const amount = toNumber(tx.amount);
-  balances[tx.payerId] = (balances[tx.payerId] || 0) + amount;
-  balances[tx.payeeId] = (balances[tx.payeeId] || 0) - amount;
+  const amountCents = toCents(tx.amount);
+  balances[tx.payerId] = (balances[tx.payerId] || 0) + amountCents;
+  balances[tx.payeeId] = (balances[tx.payeeId] || 0) - amountCents;
 }
 
 async function computeGroupBalances(groupId) {
@@ -42,7 +37,7 @@ async function computeGroupBalances(groupId) {
     name: m.User?.name,
     upiId: m.User?.upiId,
     role: m.role,
-    balance: Math.round((balances[m.userId] || 0) * 100) / 100,
+    balance: fromCents(balances[m.userId] || 0),
   }));
 }
 

@@ -1,8 +1,19 @@
 const { Op } = require('sequelize');
 const { randomUUID } = require('crypto');
-const { Transaction, User } = require('../models');
+const { Transaction, User, GroupMember } = require('../models');
 const { requireMember } = require('../lib/groupHelpers');
 const { computeGroupBalances } = require('../services/balanceService');
+const { validateSplits } = require('../lib/splits');
+
+async function assertSplitMembers(groupId, splits) {
+  const ids = [...new Set(splits.map(s => s.userId))];
+  const rows = await GroupMember.findAll({ where: { groupId, userId: { [Op.in]: ids } } });
+  if (rows.length !== ids.length) {
+    const err = new Error('One or more split users are not members of this group');
+    err.status = 400;
+    throw err;
+  }
+}
 
 async function list(req, res) {
   const { groupId } = req.params;
@@ -41,6 +52,7 @@ async function create(req, res) {
   const userId = req.userId;
   const { groupId, amount, description, splits, splitMode, type, payeeId, occurredAt, clientId } = req.body;
   await requireMember(groupId, userId);
+  await assertSplitMembers(groupId, splits);
 
   const row = await Transaction.create({
     clientId: clientId || randomUUID(),
@@ -65,6 +77,12 @@ async function update(req, res) {
   if (row.payerId !== req.userId) return res.status(403).json({ error: 'Only payer may edit' });
 
   const { amount, description, splits, splitMode, status } = req.body;
+  if (splits !== undefined) {
+    const effectiveAmount = amount ?? Number(row.amount);
+    const err = validateSplits(splits, effectiveAmount);
+    if (err) return res.status(400).json({ error: err });
+    await assertSplitMembers(row.groupId, splits);
+  }
   await row.update({
     amount: amount ?? row.amount,
     description: description ?? row.description,

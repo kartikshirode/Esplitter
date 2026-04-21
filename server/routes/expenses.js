@@ -1,7 +1,10 @@
 const router = require('express').Router();
 const { authRequired } = require('../middleware/auth');
 const { validateExpense } = require('../middleware/validation');
-const c = require('../controllers/expenseController');
+const raw = require('../controllers/expenseController');
+const { wrapAll } = require('../lib/asyncHandler');
+
+const c = wrapAll(raw);
 
 router.use(authRequired);
 router.get('/:groupId/balances', c.balances);
