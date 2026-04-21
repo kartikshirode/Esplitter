@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#1f6feb" />
+  <title>Esplitter</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>Esplitter</h1>
+    <div class="status">
+      <span id="netStatus" class="dot offline" title="offline"></span>
+      <span id="syncStatus">idle</span>
+      <button id="syncBtn" type="button">Sync now</button>
+      <button id="logoutBtn" type="button" hidden>Logout</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="authView">
+      <div class="card">
+        <h2>Sign in</h2>
+        <form id="loginForm">
+          <label>Email<input name="email" type="email" required autocomplete="email" /></label>
+          <label>Password<input name="password" type="password" required autocomplete="current-password" /></label>
+          <button type="submit">Login</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Create account</h2>
+        <form id="registerForm">
+          <label>Name<input name="name" required autocomplete="name" /></label>
+          <label>Email<input name="email" type="email" required autocomplete="email" /></label>
+          <label>Password (8+ chars)<input name="password" type="password" minlength="8" required autocomplete="new-password" /></label>
+          <label>UPI ID (optional)<input name="upiId" placeholder="you@upi" /></label>
+          <button type="submit">Register</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="appView" hidden>
+      <aside class="sidebar">
+        <div class="card">
+          <h3>Your groups</h3>
+          <ul id="groupList"></ul>
+          <form id="createGroupForm">
+            <input name="name" placeholder="New group name" required />
+            <button type="submit">Create</button>
+          </form>
+          <form id="joinGroupForm">
+            <input name="inviteCode" placeholder="Invite code" required />
+            <button type="submit">Join</button>
+          </form>
+        </div>
+      </aside>
+
+      <section class="main">
+        <div id="groupHeader" class="card" hidden>
+          <h2 id="groupName"></h2>
+          <p>Invite code: <code id="groupCode"></code></p>
+        </div>
+
+        <div id="addExpenseCard" class="card" hidden>
+          <h3>Add expense</h3>
+          <form id="expenseForm">
+            <label>Description<input name="description" required /></label>
+            <label>Amount<input name="amount" type="number" step="0.01" min="0.01" required /></label>
+            <label>Split mode
+              <select name="splitMode">
+                <option value="equal">Equal</option>
+                <option value="custom">Custom</option>
+                <option value="percentage">Percentage</option>
+              </select>
+            </label>
+            <div id="splitRows"></div>
+            <button type="submit">Add</button>
+          </form>
+        </div>
+
+        <div id="balancesCard" class="card" hidden>
+          <h3>Balances</h3>
+          <ul id="balancesList"></ul>
+        </div>
+
+        <div id="expensesCard" class="card" hidden>
+          <h3>Recent expenses</h3>
+          <ul id="expensesList"></ul>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js"></script>
+  <script src="/db.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
